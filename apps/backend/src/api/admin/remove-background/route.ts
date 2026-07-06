@@ -19,7 +19,7 @@ type RemoveBackgroundRequest = {
 
 const MAX_BATCH_SIZE = 30
 
-const toBatchInput = (body: RemoveBackgroundRequest) => {
+const toBatchInput = (body: RemoveBackgroundRequest): BackgroundRemovalInput[] => {
   if (Array.isArray(body.images)) {
     return body.images.map((item, index): BackgroundRemovalInput => {
       if (!item.image) {
@@ -47,7 +47,8 @@ const toBatchInput = (body: RemoveBackgroundRequest) => {
 }
 
 export async function GET(_: MedusaRequest, res: MedusaResponse) {
-  res.json(await getBackgroundRemoverHealth())
+  const health = await getBackgroundRemoverHealth()
+  res.json(health)
 }
 
 export async function POST(
@@ -99,6 +100,8 @@ export async function POST(
       results,
     })
   } catch (error) {
+    console.error("[remove-background route] Error:", error)
+
     res.status(400).json({
       success: false,
       error:

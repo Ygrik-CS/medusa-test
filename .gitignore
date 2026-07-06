@@ -54,3 +54,29 @@ yarn-error.log*
 ehthumbs.db
 Thumbs.db
 **/.DS_Store
+
+
+
+
+venv/
+*.jpg
+*.png
+*.jpeg
+*.webp
+.u2net/
+*.onnx
+
+# Databases
+*.db
+*.sqlite
+*.sqlite3
+
+# IDEs and Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS generated files
+.DS_Store
+Thumbs.db

@@ -22,13 +22,14 @@ export type BackgroundRemovalResult = {
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 const DEFAULT_CONCURRENCY = 2
+
 const SUPPORTED_FORMATS = new Set<BackgroundRemovalFormat>([
   "webp",
   "png",
   "jpeg",
 ])
 
-const getConcurrency = () => {
+const getConcurrency = (): number => {
   const value = Number(process.env.BACKGROUND_REMOVER_CONCURRENCY)
 
   if (!Number.isFinite(value) || value < 1) {
@@ -54,10 +55,11 @@ export const normalizeBackgroundRemovalFormat = (
   return "webp"
 }
 
-const parseBase64Image = (image: string) => {
-  const trimmedImage = image.trim()
-  const dataUrlMatch = trimmedImage.match(/^data:(image\/[\w+.-]+);base64,(.+)$/)
-  const base64 = dataUrlMatch?.[2] ?? trimmedImage
+const parseBase64Image = (image: string): Buffer => {
+  const trimmed = image.trim()
+  const dataUrlMatch = trimmed.match(/^data:(image\/[\w+.-]+);base64,(.+)$/)
+
+  const base64 = dataUrlMatch?.[2] ?? trimmed
   const buffer = Buffer.from(base64, "base64")
 
   if (!buffer.length) {
@@ -71,8 +73,8 @@ const parseBase64Image = (image: string) => {
   return buffer
 }
 
-const runCommand = (command: string, args: string[]) => {
-  return new Promise<void>((resolve, reject) => {
+const runCommand = (command: string, args: string[]): Promise<void> => {
+  return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
       env: process.env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -80,15 +82,16 @@ const runCommand = (command: string, args: string[]) => {
 
     let stderr = ""
 
-    child.stderr.on("data", (chunk) => {
+    child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString()
     })
 
-    child.on("error", (error) => {
-      if ("code" in error && error.code === "ENOENT") {
+    child.on("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") {
         reject(
           new Error(
-            "Локальный rembg CLI не найден. Установите rembg и убедитесь, что команда доступна в PATH."
+            `Команда "${command}" не найдена. Установите rembg и убедитесь, что он доступен в PATH.\n` +
+              "Установка: pip install rembg[cli]"
           )
         )
         return
@@ -110,7 +113,10 @@ const runCommand = (command: string, args: string[]) => {
   })
 }
 
-const optimizeImage = async (buffer: Buffer, format: BackgroundRemovalFormat) => {
+const optimizeImage = async (
+  buffer: Buffer,
+  format: BackgroundRemovalFormat
+): Promise<Buffer> => {
   const pipeline = sharp(buffer, { failOn: "none" }).rotate().ensureAlpha()
 
   if (format === "png") {
@@ -127,7 +133,7 @@ const optimizeImage = async (buffer: Buffer, format: BackgroundRemovalFormat) =>
   return pipeline.webp({ quality: 92, effort: 5 }).toBuffer()
 }
 
-const getMimeType = (format: BackgroundRemovalFormat) => {
+const getMimeType = (format: BackgroundRemovalFormat): string => {
   return format === "jpeg" ? "image/jpeg" : `image/${format}`
 }
 
@@ -154,21 +160,26 @@ const processOne = async (
     return {
       id: input.id,
       success: true,
-      resultUrl: `data:${getMimeType(format)};base64,${outputBuffer.toString(
-        "base64"
-      )}`,
+      resultUrl: `data:${getMimeType(format)};base64,${outputBuffer.toString("base64")}`,
     }
   } catch (error) {
+    const message =
+      error instanceof Error
+        ? error.message
+        : "Не удалось удалить фон у изображения."
+
+    console.error(
+      `[background-remover] Ошибка обработки "${input.name || input.id}":`,
+      message
+    )
+
     return {
       id: input.id,
       success: false,
-      error:
-        error instanceof Error
-          ? error.message
-          : "Не удалось удалить фон у изображения.",
+      error: message,
     }
   } finally {
-    await rm(tempDir, { force: true, recursive: true })
+    await rm(tempDir, { force: true, recursive: true }).catch(() => {})
   }
 }
 
@@ -176,7 +187,7 @@ const mapWithConcurrency = async <Input, Output>(
   items: Input[],
   concurrency: number,
   handler: (item: Input) => Promise<Output>
-) => {
+): Promise<Output[]> => {
   const results: Output[] = new Array(items.length)
   let nextIndex = 0
 
@@ -199,13 +210,18 @@ const mapWithConcurrency = async <Input, Output>(
 export const processBackgroundRemovalBatch = async (
   images: BackgroundRemovalInput[],
   format: BackgroundRemovalFormat
-) => {
+): Promise<BackgroundRemovalResult[]> => {
   return mapWithConcurrency(images, getConcurrency(), (image) =>
     processOne(image, format)
   )
 }
 
-export const getBackgroundRemoverHealth = async () => {
+export const getBackgroundRemoverHealth = async (): Promise<{
+  available: boolean
+  provider: string
+  command: string
+  error?: string
+}> => {
   const command = process.env.REMBG_COMMAND || "rembg"
 
   try {
